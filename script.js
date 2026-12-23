@@ -81,6 +81,8 @@
   let hasPendingLocalWrite = false;
   let syncStatusState = 'local'; // 'local' | 'syncing' | 'synced' | 'error'
   let pendingSyncChoiceData = null;
+  let syncGen = 0;
+  let isSyncConnecting = false;
 
   // Utilitas Umum
   function clamp(val, min, max) {
@@ -143,7 +145,7 @@
       setTimeout(function () {
         if (el.parentNode) el.parentNode.removeChild(el);
       }, 260);
-    }, 3000);
+    }, toastType === 'error' ? 6000 : 3000);
   }
 
   // Normalisasi item hero tracker (kompatibel penuh dengan format lama)
@@ -305,10 +307,24 @@
     if (code === 'permission-denied') {
       return 'Akses Firestore ditolak. Pastikan Security Rules sudah dipublikasikan.';
     }
-    if (code === 'unavailable' || code === 'failed-precondition') {
-      return 'Database Firestore sedang offline atau belum dibuat di Firebase Console.';
+    if (code === 'unavailable') {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return 'Perangkat sedang offline (tidak ada koneksi internet). Periksa Wi-Fi atau data seluler HP kamu.';
+      }
+      return 'Firestore tidak dapat dijangkau (unavailable). Coba matikan AdBlock/Private DNS/VPN di HP, pastikan database Firestore "(default)" sudah dibuat di Firebase Console, lalu ketuk "Gagal Sync".';
     }
-    return (err && err.message) ? 'Kendala Cloud Sync: ' + err.message : 'Terjadi kendala saat sinkronisasi Cloud.';
+    if (code === 'failed-precondition') {
+      return 'Database Firestore belum siap (failed-precondition). Pastikan mode database Native sudah diaktifkan di Firebase Console.';
+    }
+    if (code === 'not-found') {
+      return 'Database Firestore "(default)" belum ditemukan (not-found). Buat database di Firebase Console dengan ID "(default)".';
+    }
+    if (code === 'deadline-exceeded') {
+      return 'Koneksi ke Firestore timeout. Ketuk status "Gagal Sync" untuk mencoba ulang.';
+    }
+    return (err && err.message)
+      ? 'Kendala Cloud Sync' + (code ? ' (' + code + ')' : '') + ': ' + err.message
+      : 'Terjadi kendala saat sinkronisasi Cloud.';
   }
 
   function setSyncStatus(state, label) {
@@ -520,26 +536,95 @@
     }, 250);
   }
 
+  function waitMs(ms) {
+    return new Promise(function (resolve) {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  function isRetryableFirestoreError(err) {
+    const code = (err && err.code) || '';
+    const msg = String((err && err.message) || '').toLowerCase();
+    return (
+      code === 'unavailable' ||
+      code === 'deadline-exceeded' ||
+      msg.indexOf('client is offline') !== -1
+    );
+  }
+
+  async function tryEnableFirestoreNetwork() {
+    if (!fb || !fb.fsMod || typeof fb.fsMod.enableNetwork !== 'function') return;
+    try {
+      await fb.fsMod.enableNetwork(fb.db);
+    } catch (err) {
+      console.warn('enableNetwork warning:', err);
+    }
+  }
+
+  // Ambil dokumen dengan retry bertahap agar tahan putus sesaat saat login/pindah tab di HP
+  async function getDocWithRetry(userDocRef, myGen, maxAttempts) {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (myGen !== syncGen) {
+        throw { code: 'cancelled', message: 'Sync cancelled' };
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw { code: 'unavailable', message: 'Client is offline' };
+      }
+      try {
+        return await fb.fsMod.getDoc(userDocRef);
+      } catch (err) {
+        lastErr = err;
+        if (!isRetryableFirestoreError(err) || attempt === maxAttempts) {
+          throw err;
+        }
+        setSyncStatus('syncing', 'Mencoba ulang (' + (attempt + 1) + '/' + maxAttempts + ')...');
+        await tryEnableFirestoreNetwork();
+        await waitMs(attempt * 1200);
+      }
+    }
+    throw lastErr;
+  }
+
   async function pushDataToCloud(silent) {
     if (!currentUser || !fb) return;
     clearTimeout(syncWriteTimer);
     syncWriteTimer = null;
 
+    const myGen = syncGen;
     setSyncStatus('syncing', 'Menyinkronkan...');
+    const userDocRef = fb.fsMod.doc(fb.db, 'users', currentUser.uid);
+    const payload = {
+      version: 2,
+      heroes: heroes,
+      customHeroes: customHeroes,
+      updatedAtMs: Date.now(),
+      updatedBy: clientSessionId,
+      updatedAt: fb.fsMod.serverTimestamp()
+    };
+
     try {
-      const userDocRef = fb.fsMod.doc(fb.db, 'users', currentUser.uid);
-      const payload = {
-        version: 2,
-        heroes: heroes,
-        customHeroes: customHeroes,
-        updatedAtMs: Date.now(),
-        updatedBy: clientSessionId,
-        updatedAt: fb.fsMod.serverTimestamp()
-      };
       await fb.fsMod.setDoc(userDocRef, payload);
+      if (myGen !== syncGen || !currentUser) return;
       hasPendingLocalWrite = false;
       setSyncStatus('synced', 'Tersinkron');
     } catch (err) {
+      if (myGen !== syncGen || !currentUser) return;
+      if (isRetryableFirestoreError(err) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        try {
+          await tryEnableFirestoreNetwork();
+          await waitMs(800);
+          if (myGen !== syncGen || !currentUser) return;
+          await fb.fsMod.setDoc(userDocRef, payload);
+          if (myGen !== syncGen || !currentUser) return;
+          hasPendingLocalWrite = false;
+          setSyncStatus('synced', 'Tersinkron');
+          return;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+      if (myGen !== syncGen || !currentUser) return;
       console.error('Gagal menyinkronkan ke Firestore:', err);
       hasPendingLocalWrite = true;
       setSyncStatus('error', 'Gagal Sync');
@@ -583,6 +668,8 @@
   }
 
   function stopRealtimeSync() {
+    syncGen += 1;
+    isSyncConnecting = false;
     clearTimeout(syncWriteTimer);
     syncWriteTimer = null;
     if (typeof unsubscribeUserDoc === 'function') {
@@ -596,12 +683,14 @@
 
   async function startRealtimeSync(user) {
     stopRealtimeSync();
+    const myGen = syncGen;
+    isSyncConnecting = true;
     setSyncStatus('syncing', 'Memuat Cloud...');
 
     try {
       const userDocRef = fb.fsMod.doc(fb.db, 'users', user.uid);
-      const snap = await fb.fsMod.getDoc(userDocRef);
-      if (!currentUser || currentUser.uid !== user.uid) return;
+      const snap = await getDocWithRetry(userDocRef, myGen, 3);
+      if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
 
       const lastUid = getLastSyncedUid();
       const hasLocal = heroes.length > 0 || customHeroes.length > 0;
@@ -610,6 +699,7 @@
         initialSyncResolved = true;
         setLastSyncedUid(user.uid);
         await pushDataToCloud(true);
+        if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
         if (hasLocal) {
           showToast('Data lokal berhasil diunggah ke Cloud!', 'success');
         } else {
@@ -642,6 +732,7 @@
         setLastSyncedUid(user.uid);
         initialSyncResolved = true;
         await pushDataToCloud(true);
+        if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
         showToast('Data lokal berhasil disinkronkan ke Cloud!', 'success');
         attachUserDocListener(userDocRef, user.uid);
       } else {
@@ -649,9 +740,15 @@
         openSyncChoiceModal({ heroes: remoteHeroes, customHeroes: remoteCustom });
       }
     } catch (err) {
+      if (err && err.code === 'cancelled') return;
+      if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
       console.error('Gagal memuat data Cloud:', err);
       setSyncStatus('error', 'Gagal Sync');
       showToast(mapFirebaseError(err), 'error');
+    } finally {
+      if (myGen === syncGen) {
+        isSyncConnecting = false;
+      }
     }
   }
 
@@ -718,7 +815,17 @@
         ? appMod.getApp()
         : appMod.initializeApp(FIREBASE_CONFIG);
       const auth = authMod.getAuth(app);
-      const db = fsMod.getFirestore(app);
+      // Paksa long-polling agar koneksi Firestore stabil di jaringan seluler, proxy ISP, dan Safari/Chrome HP
+      let db;
+      try {
+        db = fsMod.initializeFirestore(app, {
+          experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 15 }
+        });
+      } catch (initDbErr) {
+        console.warn('Fallback ke getFirestore:', initDbErr);
+        db = fsMod.getFirestore(app);
+      }
       const provider = new authMod.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
 
@@ -1849,7 +1956,7 @@
     document.getElementById('btnGoogleLogin').addEventListener('click', handleGoogleLogin);
     document.getElementById('btnGoogleLogout').addEventListener('click', handleGoogleLogout);
     document.getElementById('cloudSyncStatusBtn').addEventListener('click', function () {
-      if (!currentUser || !fb) return;
+      if (!currentUser || !fb || isSyncConnecting) return;
       if (syncStatusState === 'error') {
         if (initialSyncResolved) {
           pushDataToCloud(false);
@@ -1892,17 +1999,23 @@
       initialSyncResolved = true;
       await pushDataToCloud(false);
       attachUserDocListener(fb.fsMod.doc(fb.db, 'users', currentUser.uid), currentUser.uid);
-      showToast('Data lokal berhasil menggantikan data Cloud!', 'success');
+      showToast('Data lokal berhasil dijadikan sumber sinkronisasi!', 'success');
     });
 
-    document.getElementById('btnSyncCancel').addEventListener('click', function () {
-      closeSyncChoiceModal();
-      handleGoogleLogout();
-    });
-
-    window.addEventListener('online', function () {
-      if (currentUser && hasPendingLocalWrite && initialSyncResolved) {
+    function attemptAutoReconnect() {
+      if (!currentUser || !fb || isSyncConnecting) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (!initialSyncResolved && syncStatusState === 'error') {
+        startRealtimeSync(currentUser);
+      } else if (hasPendingLocalWrite && initialSyncResolved) {
         pushDataToCloud(true);
+      }
+    }
+
+    window.addEventListener('online', attemptAutoReconnect);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') {
+        attemptAutoReconnect();
       }
     });
 
