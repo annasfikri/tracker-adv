@@ -1,6 +1,6 @@
 /* ==========================================================================
-MLBB WR Tracker by Dayy — Stylesheet Kustom
-Berfungsi mendampingi Tailwind CSS CDN untuk tema glass dark & animasi.
+MLBB WR Tracker by Dayy — Stylesheet
+Tema dark esports responsif untuk desktop & mobile (GitHub Pages ready).
 ========================================================================== */
 
 /* Theme & Typography Dasar */
@@ -19,7 +19,6 @@ overflow-x: clip;
 -webkit-tap-highlight-color: transparent;
 }
 
-/* Optimasi respons sentuhan di perangkat mobile */
 button,
 a,
 input,
@@ -70,7 +69,7 @@ box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
 color: #64748b;
 }
 
-/* Cegah auto-zoom pada Safari iOS saat input mendapat fokus & optimasi scroll background */
+/* Cegah auto-zoom pada Safari iOS saat input mendapat fokus */
 @media (max-width: 639px) {
 .input-field {
 font-size: 16px;
@@ -99,7 +98,7 @@ background: rgba(14, 116, 144, 0.14);
 box-shadow: inset 3px 0 0 #38bdf8;
 }
 
-/* Animasi Modal */
+/* Animasi Modal & Toast */
 @keyframes modalIn {
 from {
 opacity: 0;
@@ -115,7 +114,6 @@ transform: translateY(0) scale(1);
 animation: modalIn 0.18s ease-out forwards;
 }
 
-/* Animasi Toast */
 @keyframes toastIn {
 from {
 opacity: 0;
@@ -129,6 +127,22 @@ transform: translateY(0);
 
 .animate-toast {
 animation: toastIn 0.2s ease-out forwards;
+}
+
+/* Indikator Pulse Sinkronisasi Cloud */
+@keyframes syncPulse {
+0%, 100% {
+opacity: 1;
+transform: scale(1);
+}
+50% {
+opacity: 0.45;
+transform: scale(0.85);
+}
+}
+
+.sync-pulse {
+animation: syncPulse 1.1s ease-in-out infinite;
 }
 
 /* Scrollbar Halus */

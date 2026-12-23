@@ -34,48 +34,76 @@
     'Xavier', 'X.Borg',
     'Yi Sun-shin', 'Yin', 'Yve', 'Yu Zhong',
     'Zhask', 'Zhuxin', 'Zilong', 'Zetian'
-    ];
+  ];
 
   // Key localStorage (tetap kompatibel dengan format versi lama "heroes")
-    const STORAGE_KEY_HEROES = 'heroes';
-    const STORAGE_KEY_CUSTOM_HEROES = 'mlbb_custom_heroes';
+  const STORAGE_KEY_HEROES = 'heroes';
+  const STORAGE_KEY_CUSTOM_HEROES = 'mlbb_custom_heroes';
+  const STORAGE_KEY_LAST_UID = 'mlbb_last_synced_uid';
+
+  // Konfigurasi Firebase Web App (project: trackeradv)
+  // Verifikasi ulang apiKey di Firebase Console -> Project settings jika login/sync gagal.
+  const FIREBASE_SDK_VERSION = '11.6.1';
+  const FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyDXuoHiIevZyNcXInFslumj_7_H2sY1-qg',
+    authDomain: 'trackeradv.firebaseapp.com',
+    projectId: 'trackeradv',
+    storageBucket: 'trackeradv.firebasestorage.app',
+    messagingSenderId: '305080416037',
+    appId: '1:305080416037:web:fa8d59f600953ecc12cccc',
+    measurementId: 'G-GVWKQ0ZB4R'
+  };
+
+  // ID sesi tab unik untuk mencegah gema snapshot dari penulisan sendiri
+  const clientSessionId = 's_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now();
 
   // State Aplikasi
-    let heroes = [];
-    let customHeroes = [];
-    let chartInstance = null;
-    let chartMode = 'compare'; // 'compare' | 'history'
-    let selectedHeroIndex = 0;
-    let searchQuery = '';
-    let sortMode = 'default';
-    let rosterFilter = 'all'; // 'all' | 'custom' | 'builtin'
-    let rosterSearchQuery = '';
-    let editingHeroIndex = null;
-    let editingCustomHeroIndex = null;
-    let confirmCallback = null;
+  let heroes = [];
+  let customHeroes = [];
+  let chartInstance = null;
+  let chartMode = 'compare'; // 'compare' | 'history'
+  let selectedHeroIndex = 0;
+  let searchQuery = '';
+  let sortMode = 'default';
+  let rosterFilter = 'all'; // 'all' | 'custom' | 'builtin'
+  let rosterSearchQuery = '';
+  let editingHeroIndex = null;
+  let editingCustomHeroIndex = null;
+  let confirmCallback = null;
+
+  // State Firebase Cloud Sync
+  let fb = null; // { auth, db, authMod, fsMod, provider }
+  let currentUser = null;
+  let unsubscribeUserDoc = null;
+  let isApplyingRemote = false;
+  let initialSyncResolved = false;
+  let syncWriteTimer = null;
+  let hasPendingLocalWrite = false;
+  let syncStatusState = 'local'; // 'local' | 'syncing' | 'synced' | 'error'
+  let pendingSyncChoiceData = null;
 
   // Utilitas Umum
-    function clamp(val, min, max) {
+  function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
-    }
+  }
 
-    function escapeHtml(text) {
+  function escapeHtml(text) {
     return String(text || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-    }
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
 
-  // Normalisasi nama hero untuk pencegahan duplikat (termasuk apostrof lurus/lengkung/backtick)
-    function normalizeHeroKey(name) {
+  // Normalisasi nama hero untuk mencegah duplikat (termasuk apostrof lurus/lengkung/backtick)
+  function normalizeHeroKey(name) {
     return String(name || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[\u2018\u2019\u201A\u201B\u0060]/g, "'")
-    .replace(/\s+/g, ' ');
-   }
+      .trim()
+      .toLowerCase()
+      .replace(/[\u2018\u2019\u201A\u201B\u0060]/g, "'")
+      .replace(/\s+/g, ' ');
+  }
 
   function cleanHeroName(name) {
     return String(name || '').trim().replace(/\s+/g, ' ');
@@ -222,6 +250,7 @@
     } catch (err) {
       showToast('Gagal menyimpan data ke browser (penyimpanan penuh?).', 'error');
     }
+    scheduleCloudSync();
   }
 
   function saveCustomHeroes() {
@@ -229,6 +258,492 @@
       localStorage.setItem(STORAGE_KEY_CUSTOM_HEROES, JSON.stringify(customHeroes));
     } catch (err) {
       showToast('Gagal menyimpan roster kustom ke browser.', 'error');
+    }
+    scheduleCloudSync();
+  }
+
+  // =========================================================================
+  // Firebase Authentication (Google) & Cloud Firestore Real-time Sync
+  // =========================================================================
+  function getLastSyncedUid() {
+    try {
+      return localStorage.getItem(STORAGE_KEY_LAST_UID) || '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function setLastSyncedUid(uid) {
+    try {
+      if (uid) {
+        localStorage.setItem(STORAGE_KEY_LAST_UID, uid);
+      } else {
+        localStorage.removeItem(STORAGE_KEY_LAST_UID);
+      }
+    } catch (err) {
+      // Abaikan error storage privat
+    }
+  }
+
+  function mapFirebaseError(err) {
+    const code = (err && err.code) || '';
+    if (code === 'auth/unauthorized-domain') {
+      return 'Domain ini belum terdaftar di Firebase Authentication -> Authorized domains (tambahkan annasfikri.github.io).';
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return 'Login Google dibatalkan.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'Login Google belum diaktifkan di Firebase Console -> Authentication -> Sign-in method.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Koneksi jaringan bermasalah. Periksa koneksi internet kamu.';
+    }
+    if (code === 'auth/invalid-api-key') {
+      return 'API key Firebase tidak valid. Periksa kembali FIREBASE_CONFIG di script.js.';
+    }
+    if (code === 'permission-denied') {
+      return 'Akses Firestore ditolak. Pastikan Security Rules sudah dipublikasikan.';
+    }
+    if (code === 'unavailable' || code === 'failed-precondition') {
+      return 'Database Firestore sedang offline atau belum dibuat di Firebase Console.';
+    }
+    return (err && err.message) ? 'Kendala Cloud Sync: ' + err.message : 'Terjadi kendala saat sinkronisasi Cloud.';
+  }
+
+  function setSyncStatus(state, label) {
+    syncStatusState = state;
+    const dot = document.getElementById('cloudSyncDot');
+    const text = document.getElementById('cloudSyncLabel');
+    const btn = document.getElementById('cloudSyncStatusBtn');
+    if (!dot || !text || !btn) return;
+
+    text.textContent = label;
+    if (state === 'syncing') {
+      dot.className = 'sync-pulse h-2 w-2 rounded-full bg-sky-400';
+      btn.className = 'inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300 transition';
+    } else if (state === 'synced') {
+      dot.className = 'h-2 w-2 rounded-full bg-emerald-400';
+      btn.className = 'inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 transition';
+    } else if (state === 'error') {
+      dot.className = 'h-2 w-2 rounded-full bg-rose-400';
+      btn.className = 'inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25';
+    } else {
+      dot.className = 'h-2 w-2 rounded-full bg-slate-400';
+      btn.className = 'inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-slate-700/80 bg-slate-950/70 px-2.5 py-0.5 text-[11px] font-semibold text-slate-300 transition';
+    }
+  }
+
+  function renderAuthUI(user) {
+    const loggedOutBox = document.getElementById('cloudAuthLoggedOut');
+    const loggedInBox = document.getElementById('cloudAuthLoggedIn');
+    const avatarEl = document.getElementById('cloudUserAvatar');
+    const initialEl = document.getElementById('cloudUserInitial');
+    const nameEl = document.getElementById('cloudUserName');
+    const footerNote = document.getElementById('footerSyncNote');
+
+    if (!loggedOutBox || !loggedInBox) return;
+
+    if (user) {
+      loggedOutBox.classList.add('hidden');
+      loggedInBox.classList.remove('hidden');
+      loggedInBox.classList.add('flex');
+
+      const displayLabel = user.displayName || user.email || 'Pengguna';
+      const firstChar = displayLabel.trim().charAt(0).toUpperCase() || 'U';
+      if (nameEl) nameEl.textContent = displayLabel;
+      if (initialEl) initialEl.textContent = firstChar;
+
+      if (avatarEl && initialEl) {
+        if (user.photoURL) {
+          avatarEl.onerror = function () {
+            avatarEl.classList.add('hidden');
+            initialEl.classList.remove('hidden');
+          };
+          avatarEl.src = user.photoURL;
+          avatarEl.classList.remove('hidden');
+          initialEl.classList.add('hidden');
+        } else {
+          avatarEl.classList.add('hidden');
+          initialEl.classList.remove('hidden');
+        }
+      }
+
+      if (footerNote) {
+        footerNote.textContent = 'Tersinkronisasi real-time via Firebase Cloud (Google) + cadangan lokal browser.';
+      }
+    } else {
+      loggedOutBox.classList.remove('hidden');
+      loggedInBox.classList.add('hidden');
+      loggedInBox.classList.remove('flex');
+      setSyncStatus('local', 'Lokal');
+
+      if (footerNote) {
+        footerNote.textContent = 'Data tersimpan di browser (localStorage). Login Google untuk sinkronisasi otomatis laptop & HP.';
+      }
+    }
+  }
+
+  function buildComparablePayload(hArr, cArr) {
+    const cleanH = (Array.isArray(hArr) ? hArr : [])
+      .map(sanitizeHeroEntry)
+      .filter(Boolean)
+      .map(function (h) {
+        return {
+          hero: h.hero,
+          matchAwal: h.matchAwal,
+          wrAwal: Number(h.wrAwal.toFixed(6)),
+          wrTarget: Number(h.wrTarget.toFixed(6)),
+          win: h.win,
+          lose: h.lose,
+          history: h.history
+        };
+      });
+    const cleanC = (Array.isArray(cArr) ? cArr : [])
+      .map(sanitizeCustomHeroEntry)
+      .filter(Boolean)
+      .map(function (c) {
+        return { name: c.name, role: c.role || '' };
+      });
+    return JSON.stringify({ h: cleanH, c: cleanC });
+  }
+
+  function applyRemoteData(data) {
+    isApplyingRemote = true;
+    try {
+      if (Array.isArray(data.heroes)) {
+        heroes = data.heroes.map(sanitizeHeroEntry).filter(Boolean);
+      } else {
+        heroes = [];
+      }
+
+      if (Array.isArray(data.customHeroes)) {
+        const seen = new Set(BUILTIN_HEROES.map(normalizeHeroKey));
+        customHeroes = [];
+        data.customHeroes.forEach(function (item) {
+          const entry = sanitizeCustomHeroEntry(item);
+          if (!entry) return;
+          const key = normalizeHeroKey(entry.name);
+          if (!seen.has(key)) {
+            seen.add(key);
+            customHeroes.push(entry);
+          }
+        });
+      } else {
+        customHeroes = [];
+      }
+
+      if (selectedHeroIndex >= heroes.length) {
+        selectedHeroIndex = Math.max(0, heroes.length - 1);
+      }
+      if (heroes.length === 0) {
+        chartMode = 'compare';
+      }
+
+      saveHeroes();
+      saveCustomHeroes();
+      populateDatalist();
+      updateRosterIndicators();
+      updateNewHeroBanner();
+      renderRosterList();
+      renderAll();
+    } finally {
+      isApplyingRemote = false;
+    }
+  }
+
+  function mergeLocalAndCloud(remoteData) {
+    const remoteHeroes = Array.isArray(remoteData.heroes)
+      ? remoteData.heroes.map(sanitizeHeroEntry).filter(Boolean)
+      : [];
+    const remoteCustom = Array.isArray(remoteData.customHeroes)
+      ? remoteData.customHeroes.map(sanitizeCustomHeroEntry).filter(Boolean)
+      : [];
+
+    const mergedHeroes = remoteHeroes.slice();
+    const heroKeys = new Set(mergedHeroes.map(function (h) {
+      return normalizeHeroKey(h.hero);
+    }));
+    heroes.forEach(function (h) {
+      const k = normalizeHeroKey(h.hero);
+      if (!heroKeys.has(k)) {
+        heroKeys.add(k);
+        mergedHeroes.push(h);
+      }
+    });
+
+    const seenCustom = new Set(BUILTIN_HEROES.map(normalizeHeroKey));
+    const mergedCustom = [];
+    remoteCustom.concat(customHeroes).forEach(function (c) {
+      const k = normalizeHeroKey(c.name);
+      if (!seenCustom.has(k)) {
+        seenCustom.add(k);
+        mergedCustom.push(c);
+      }
+    });
+
+    applyRemoteData({ heroes: mergedHeroes, customHeroes: mergedCustom });
+  }
+
+  function openSyncChoiceModal(remoteData) {
+    pendingSyncChoiceData = remoteData;
+    const cloudH = Array.isArray(remoteData.heroes) ? remoteData.heroes.length : 0;
+    const cloudC = Array.isArray(remoteData.customHeroes) ? remoteData.customHeroes.length : 0;
+    const cloudNote = cloudC > 0 ? ' (+' + cloudC + ' kustom)' : '';
+    const localNote = customHeroes.length > 0 ? ' (+' + customHeroes.length + ' kustom)' : '';
+
+    document.getElementById('syncChoiceCloudCount').textContent = cloudH + ' hero' + cloudNote;
+    document.getElementById('syncChoiceLocalCount').textContent = heroes.length + ' hero' + localNote;
+
+    const modal = document.getElementById('modalSyncChoice');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    syncBodyScrollLock();
+  }
+
+  function closeSyncChoiceModal() {
+    const modal = document.getElementById('modalSyncChoice');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    pendingSyncChoiceData = null;
+    syncBodyScrollLock();
+  }
+
+  function scheduleCloudSync() {
+    if (!currentUser || !fb || isApplyingRemote || !initialSyncResolved) return;
+    hasPendingLocalWrite = true;
+    setSyncStatus('syncing', 'Menyinkronkan...');
+    clearTimeout(syncWriteTimer);
+    syncWriteTimer = setTimeout(function () {
+      pushDataToCloud(false);
+    }, 250);
+  }
+
+  async function pushDataToCloud(silent) {
+    if (!currentUser || !fb) return;
+    clearTimeout(syncWriteTimer);
+    syncWriteTimer = null;
+
+    setSyncStatus('syncing', 'Menyinkronkan...');
+    try {
+      const userDocRef = fb.fsMod.doc(fb.db, 'users', currentUser.uid);
+      const payload = {
+        version: 2,
+        heroes: heroes,
+        customHeroes: customHeroes,
+        updatedAtMs: Date.now(),
+        updatedBy: clientSessionId,
+        updatedAt: fb.fsMod.serverTimestamp()
+      };
+      await fb.fsMod.setDoc(userDocRef, payload);
+      hasPendingLocalWrite = false;
+      setSyncStatus('synced', 'Tersinkron');
+    } catch (err) {
+      console.error('Gagal menyinkronkan ke Firestore:', err);
+      hasPendingLocalWrite = true;
+      setSyncStatus('error', 'Gagal Sync');
+      if (!silent) {
+        showToast(mapFirebaseError(err), 'error');
+      }
+    }
+  }
+
+  function attachUserDocListener(userDocRef, uid) {
+    if (typeof unsubscribeUserDoc === 'function') {
+      unsubscribeUserDoc();
+    }
+    unsubscribeUserDoc = fb.fsMod.onSnapshot(
+      userDocRef,
+      function (docSnap) {
+        if (!currentUser || currentUser.uid !== uid || !initialSyncResolved) return;
+        if (!docSnap.exists()) return;
+        if (docSnap.metadata && docSnap.metadata.hasPendingWrites) return;
+
+        const data = docSnap.data() || {};
+        if (data.updatedBy === clientSessionId) {
+          setSyncStatus('synced', 'Tersinkron');
+          return;
+        }
+        if (hasPendingLocalWrite) return;
+
+        const isIdentical = buildComparablePayload(heroes, customHeroes) === buildComparablePayload(data.heroes, data.customHeroes);
+        if (!isIdentical) {
+          applyRemoteData(data);
+          showToast('Data diperbarui otomatis dari perangkat lain.', 'info');
+        }
+        setSyncStatus('synced', 'Tersinkron');
+      },
+      function (err) {
+        console.error('Listener Firestore error:', err);
+        setSyncStatus('error', 'Sync Terputus');
+        showToast(mapFirebaseError(err), 'error');
+      }
+    );
+  }
+
+  function stopRealtimeSync() {
+    clearTimeout(syncWriteTimer);
+    syncWriteTimer = null;
+    if (typeof unsubscribeUserDoc === 'function') {
+      unsubscribeUserDoc();
+      unsubscribeUserDoc = null;
+    }
+    initialSyncResolved = false;
+    hasPendingLocalWrite = false;
+    closeSyncChoiceModal();
+  }
+
+  async function startRealtimeSync(user) {
+    stopRealtimeSync();
+    setSyncStatus('syncing', 'Memuat Cloud...');
+
+    try {
+      const userDocRef = fb.fsMod.doc(fb.db, 'users', user.uid);
+      const snap = await fb.fsMod.getDoc(userDocRef);
+      if (!currentUser || currentUser.uid !== user.uid) return;
+
+      const lastUid = getLastSyncedUid();
+      const hasLocal = heroes.length > 0 || customHeroes.length > 0;
+
+      if (!snap.exists()) {
+        initialSyncResolved = true;
+        setLastSyncedUid(user.uid);
+        await pushDataToCloud(true);
+        if (hasLocal) {
+          showToast('Data lokal berhasil diunggah ke Cloud!', 'success');
+        } else {
+          showToast('Sinkronisasi Cloud aktif!', 'success');
+        }
+        attachUserDocListener(userDocRef, user.uid);
+        return;
+      }
+
+      const remoteData = snap.data() || {};
+      const remoteHeroes = Array.isArray(remoteData.heroes) ? remoteData.heroes.map(sanitizeHeroEntry).filter(Boolean) : [];
+      const remoteCustom = Array.isArray(remoteData.customHeroes) ? remoteData.customHeroes.map(sanitizeCustomHeroEntry).filter(Boolean) : [];
+      const hasRemote = remoteHeroes.length > 0 || remoteCustom.length > 0;
+
+      const sameDeviceAccount = lastUid === user.uid;
+      const isIdentical = buildComparablePayload(heroes, customHeroes) === buildComparablePayload(remoteHeroes, remoteCustom);
+
+      if (isIdentical || sameDeviceAccount || !hasLocal) {
+        if (!isIdentical) {
+          applyRemoteData({ heroes: remoteHeroes, customHeroes: remoteCustom });
+          if (!hasLocal && hasRemote) {
+            showToast('Data dari Cloud berhasil dimuat (' + remoteHeroes.length + ' hero)!', 'success');
+          }
+        }
+        setLastSyncedUid(user.uid);
+        initialSyncResolved = true;
+        setSyncStatus('synced', 'Tersinkron');
+        attachUserDocListener(userDocRef, user.uid);
+      } else if (!hasRemote) {
+        setLastSyncedUid(user.uid);
+        initialSyncResolved = true;
+        await pushDataToCloud(true);
+        showToast('Data lokal berhasil disinkronkan ke Cloud!', 'success');
+        attachUserDocListener(userDocRef, user.uid);
+      } else {
+        setSyncStatus('syncing', 'Menunggu Pilihan');
+        openSyncChoiceModal({ heroes: remoteHeroes, customHeroes: remoteCustom });
+      }
+    } catch (err) {
+      console.error('Gagal memuat data Cloud:', err);
+      setSyncStatus('error', 'Gagal Sync');
+      showToast(mapFirebaseError(err), 'error');
+    }
+  }
+
+  async function handleGoogleLogin() {
+    if (window.location.protocol === 'file:') {
+      showToast('Login Google tidak bisa dijalankan dari file://. Gunakan Live Server atau GitHub Pages.', 'warning');
+      return;
+    }
+    if (!fb) {
+      showToast('Firebase belum siap. Pastikan koneksi internet aktif lalu muat ulang halaman.', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('btnGoogleLogin');
+    if (btn) btn.disabled = true;
+
+    try {
+      await fb.authMod.signInWithPopup(fb.auth, fb.provider);
+    } catch (err) {
+      if (err && err.code === 'auth/popup-blocked') {
+        showToast('Popup diblokir browser. Mengalihkan ke halaman login Google...', 'info');
+        try {
+          await fb.authMod.signInWithRedirect(fb.auth, fb.provider);
+        } catch (redirErr) {
+          showToast(mapFirebaseError(redirErr), 'error');
+        }
+      } else {
+        showToast(mapFirebaseError(err), 'error');
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function handleGoogleLogout() {
+    if (!fb) return;
+    stopRealtimeSync();
+    try {
+      await fb.authMod.signOut(fb.auth);
+      setLastSyncedUid('');
+      showToast('Berhasil keluar. Data lokal di perangkat ini tetap aman.', 'info');
+    } catch (err) {
+      showToast(mapFirebaseError(err), 'error');
+    }
+  }
+
+  async function initFirebase() {
+    if (window.location.protocol === 'file:') {
+      return;
+    }
+    try {
+      const base = 'https://www.gstatic.com/firebasejs/' + FIREBASE_SDK_VERSION + '/';
+      const modules = await Promise.all([
+        import(base + 'firebase-app.js'),
+        import(base + 'firebase-auth.js'),
+        import(base + 'firebase-firestore.js')
+      ]);
+
+      const appMod = modules[0];
+      const authMod = modules[1];
+      const fsMod = modules[2];
+
+      const app = appMod.getApps().length > 0
+        ? appMod.getApp()
+        : appMod.initializeApp(FIREBASE_CONFIG);
+      const auth = authMod.getAuth(app);
+      const db = fsMod.getFirestore(app);
+      const provider = new authMod.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+
+      fb = { auth: auth, db: db, authMod: authMod, fsMod: fsMod, provider: provider };
+
+      authMod.getRedirectResult(auth).catch(function (err) {
+        if (err) {
+          console.error('Redirect auth error:', err);
+          showToast(mapFirebaseError(err), 'error');
+        }
+      });
+
+      authMod.onAuthStateChanged(auth, function (user) {
+        currentUser = user || null;
+        renderAuthUI(currentUser);
+        if (currentUser) {
+          startRealtimeSync(currentUser);
+        } else {
+          stopRealtimeSync();
+        }
+      });
+    } catch (err) {
+      console.error('Gagal memuat Firebase SDK:', err);
+      fb = null;
+      setSyncStatus('local', 'Lokal');
     }
   }
 
@@ -443,7 +958,7 @@
 
   // Kunci scroll body saat modal terbuka agar pengalaman mobile lebih rapi
   function syncBodyScrollLock() {
-    const ids = ['modalEdit', 'modalRoster', 'modalConfirm'];
+    const ids = ['modalEdit', 'modalRoster', 'modalConfirm', 'modalSyncChoice'];
     const anyOpen = ids.some(function (id) {
       const el = document.getElementById(id);
       return el && !el.classList.contains('hidden');
@@ -1330,6 +1845,67 @@
 
   // Bind semua event listener aplikasi
   function bindEvents() {
+    // Cloud Sync (Firebase Auth & Firestore)
+    document.getElementById('btnGoogleLogin').addEventListener('click', handleGoogleLogin);
+    document.getElementById('btnGoogleLogout').addEventListener('click', handleGoogleLogout);
+    document.getElementById('cloudSyncStatusBtn').addEventListener('click', function () {
+      if (!currentUser || !fb) return;
+      if (syncStatusState === 'error') {
+        if (initialSyncResolved) {
+          pushDataToCloud(false);
+        } else {
+          startRealtimeSync(currentUser);
+        }
+      } else if (syncStatusState === 'synced') {
+        showToast('Data sudah tersinkronisasi real-time dengan akun Google kamu.', 'success');
+      }
+    });
+
+    document.getElementById('btnSyncUseCloud').addEventListener('click', function () {
+      if (!currentUser || !fb || !pendingSyncChoiceData) return;
+      const chosen = pendingSyncChoiceData;
+      closeSyncChoiceModal();
+      applyRemoteData(chosen);
+      setLastSyncedUid(currentUser.uid);
+      initialSyncResolved = true;
+      setSyncStatus('synced', 'Tersinkron');
+      attachUserDocListener(fb.fsMod.doc(fb.db, 'users', currentUser.uid), currentUser.uid);
+      showToast('Data Cloud berhasil diterapkan ke perangkat ini!', 'success');
+    });
+
+    document.getElementById('btnSyncMerge').addEventListener('click', async function () {
+      if (!currentUser || !fb || !pendingSyncChoiceData) return;
+      const chosen = pendingSyncChoiceData;
+      closeSyncChoiceModal();
+      mergeLocalAndCloud(chosen);
+      setLastSyncedUid(currentUser.uid);
+      initialSyncResolved = true;
+      await pushDataToCloud(false);
+      attachUserDocListener(fb.fsMod.doc(fb.db, 'users', currentUser.uid), currentUser.uid);
+      showToast('Data lokal dan Cloud berhasil digabungkan!', 'success');
+    });
+
+    document.getElementById('btnSyncUseLocal').addEventListener('click', async function () {
+      if (!currentUser || !fb) return;
+      closeSyncChoiceModal();
+      setLastSyncedUid(currentUser.uid);
+      initialSyncResolved = true;
+      await pushDataToCloud(false);
+      attachUserDocListener(fb.fsMod.doc(fb.db, 'users', currentUser.uid), currentUser.uid);
+      showToast('Data lokal berhasil menggantikan data Cloud!', 'success');
+    });
+
+    document.getElementById('btnSyncCancel').addEventListener('click', function () {
+      closeSyncChoiceModal();
+      handleGoogleLogout();
+    });
+
+    window.addEventListener('online', function () {
+      if (currentUser && hasPendingLocalWrite && initialSyncResolved) {
+        pushDataToCloud(true);
+      }
+    });
+
     // Deteksi hero baru saat mengetik di form utama
     const inputHeroEl = document.getElementById('inputHero');
     inputHeroEl.addEventListener('input', updateNewHeroBanner);
@@ -1750,7 +2326,10 @@
     // Tutup modal dengan tombol Escape
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
-      if (!document.getElementById('modalConfirm').classList.contains('hidden')) {
+      if (!document.getElementById('modalSyncChoice').classList.contains('hidden')) {
+        closeSyncChoiceModal();
+        handleGoogleLogout();
+      } else if (!document.getElementById('modalConfirm').classList.contains('hidden')) {
         closeConfirmModal();
       } else if (!document.getElementById('modalEdit').classList.contains('hidden')) {
         closeEditModal();
@@ -1782,6 +2361,7 @@
       updateRosterIndicators();
       bindEvents();
       renderAll();
+      initFirebase();
     } catch (err) {
       console.error('Gagal menginisialisasi aplikasi:', err);
       showToast('Terjadi kendala saat memuat aplikasi. Coba muat ulang halaman.', 'error');
