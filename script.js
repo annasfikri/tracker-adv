@@ -549,12 +549,15 @@
     return (
       code === 'unavailable' ||
       code === 'deadline-exceeded' ||
-      msg.indexOf('client is offline') !== -1
+      code === 'resource-exhausted' ||
+      code === 'aborted' ||
+      msg.indexOf('network') !== -1 ||
+      msg.indexOf('offline') !== -1
     );
   }
 
   async function tryEnableFirestoreNetwork() {
-    if (!fb || !fb.fsMod || typeof fb.fsMod.enableNetwork !== 'function') return;
+    if (!fb || !fb.db || typeof fb.fsMod.enableNetwork !== 'function') return;
     try {
       await fb.fsMod.enableNetwork(fb.db);
     } catch (err) {
@@ -601,6 +604,62 @@
     throw lastErr;
   }
 
+  function stopRealtimeSync() {
+    syncGen += 1;
+    isSyncConnecting = false;
+    initialSyncResolved = false;
+    hasPendingLocalWrite = false;
+    clearTimeout(syncWriteTimer);
+    syncWriteTimer = null;
+    if (typeof unsubscribeUserDoc === 'function') {
+      try {
+        unsubscribeUserDoc();
+      } catch (err) {
+        console.warn('unsubscribeUserDoc warning:', err);
+      }
+      unsubscribeUserDoc = null;
+    }
+  }
+
+  function attachUserDocListener(userDocRef, uid) {
+    if (typeof unsubscribeUserDoc === 'function') {
+      try {
+        unsubscribeUserDoc();
+      } catch (err) {
+        console.warn('unsubscribeUserDoc warning:', err);
+      }
+      unsubscribeUserDoc = null;
+    }
+
+    const myGen = syncGen;
+    unsubscribeUserDoc = fb.fsMod.onSnapshot(
+      userDocRef,
+      function (snap) {
+        if (myGen !== syncGen || !currentUser || currentUser.uid !== uid) return;
+        if (!snap.exists()) return;
+        const remoteData = snap.data() || {};
+        // Abaikan gema perubahan dari sesi tab ini sendiri
+        if (remoteData.updatedBy === clientSessionId) return;
+        // Jangan timpa jika masih ada penulisan lokal yang tertunda
+        if (hasPendingLocalWrite) return;
+
+        const remoteHeroes = Array.isArray(remoteData.heroes) ? remoteData.heroes.map(sanitizeHeroEntry).filter(Boolean) : [];
+        const remoteCustom = Array.isArray(remoteData.customHeroes) ? remoteData.customHeroes.map(sanitizeCustomHeroEntry).filter(Boolean) : [];
+        const isIdentical = buildComparablePayload(heroes, customHeroes) === buildComparablePayload(remoteHeroes, remoteCustom);
+        if (!isIdentical) {
+          applyRemoteData({ heroes: remoteHeroes, customHeroes: remoteCustom });
+          showToast('Data diperbarui otomatis dari perangkat lain.', 'info');
+        }
+        setSyncStatus('synced', 'Tersinkron');
+      },
+      function (err) {
+        if (myGen !== syncGen || !currentUser || currentUser.uid !== uid) return;
+        console.error('Firestore onSnapshot error:', err);
+        setSyncStatus('error', 'Gagal Sync');
+      }
+    );
+  }
+
   async function pushDataToCloud(silent) {
     if (!currentUser || !fb) return;
     clearTimeout(syncWriteTimer);
@@ -620,27 +679,12 @@
 
     try {
       await fb.fsMod.setDoc(userDocRef, payload);
-      if (myGen !== syncGen || !currentUser) return;
+      if (myGen !== syncGen) return;
       hasPendingLocalWrite = false;
       setSyncStatus('synced', 'Tersinkron');
     } catch (err) {
-      if (myGen !== syncGen || !currentUser) return;
-      if (isRetryableFirestoreError(err) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
-        try {
-          await tryEnableFirestoreNetwork();
-          await waitMs(800);
-          if (myGen !== syncGen || !currentUser) return;
-          await fb.fsMod.setDoc(userDocRef, payload);
-          if (myGen !== syncGen || !currentUser) return;
-          hasPendingLocalWrite = false;
-          setSyncStatus('synced', 'Tersinkron');
-          return;
-        } catch (retryErr) {
-          err = retryErr;
-        }
-      }
-      if (myGen !== syncGen || !currentUser) return;
-      console.error('Gagal menyinkronkan ke Firestore:', err);
+      if (myGen !== syncGen) return;
+      console.error('Gagal menyimpan data ke Cloud:', err);
       hasPendingLocalWrite = true;
       setSyncStatus('error', 'Gagal Sync');
       if (!silent) {
@@ -650,16 +694,21 @@
   }
 
   async function startRealtimeSync(user) {
+    if (!user || !fb) return;
     stopRealtimeSync();
     const myGen = syncGen;
     isSyncConnecting = true;
-    setSyncStatus('syncing', 'Memuat Cloud...');
+    setSyncStatus('syncing', 'Menghubungkan...');
 
     try {
+      // Pastikan ID token Firebase Auth siap sebelum membaca dokumen Firestore
       if (typeof user.getIdToken === 'function') {
-        await user.getIdToken(false);
+        try {
+          await user.getIdToken(false);
+        } catch (tokErr) {
+          console.warn('getIdToken warning:', tokErr);
+        }
       }
-
       const userDocRef = fb.fsMod.doc(fb.db, 'users', user.uid);
       const snap = await getDocWithRetry(userDocRef, myGen, 3, user);
       if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
@@ -714,7 +763,13 @@
     } catch (err) {
       if (err && err.code === 'cancelled') return;
       if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
-      console.error('Gagal memuat data Cloud:', err);
+      console.error('Gagal memuat data Cloud:', {
+        code: err && err.code,
+        message: err && err.message,
+        projectId: FIREBASE_CONFIG.projectId,
+        uid: user.uid,
+        path: 'users/' + user.uid
+      });
       setSyncStatus('error', 'Gagal Sync');
       showToast(mapFirebaseError(err), 'error');
     } finally {
