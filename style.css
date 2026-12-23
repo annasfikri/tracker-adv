@@ -1,0 +1,151 @@
+/* ==========================================================================
+MLBB WR Tracker by Dayy — Stylesheet Kustom
+Berfungsi mendampingi Tailwind CSS CDN untuk tema glass dark & animasi.
+========================================================================== */
+
+/* Theme & Typography Dasar */
+body {
+background-color: #060b16;
+background-image:
+radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.08), transparent 36%),
+radial-gradient(circle at 88% 12%, rgba(245, 158, 11, 0.07), transparent 32%),
+radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.06), transparent 40%);
+background-attachment: fixed;
+font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+color: #f1f5f9;
+min-height: 100vh;
+min-height: 100dvh;
+overflow-x: clip;
+-webkit-tap-highlight-color: transparent;
+}
+
+/* Optimasi respons sentuhan di perangkat mobile */
+button,
+a,
+input,
+select {
+touch-action: manipulation;
+}
+
+.font-mono {
+font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+font-variant-numeric: tabular-nums;
+}
+
+/* Permukaan Kartu Glass Dark */
+.surface-card {
+background: rgba(15, 23, 42, 0.8);
+backdrop-filter: blur(12px);
+-webkit-backdrop-filter: blur(12px);
+border: 1px solid rgba(51, 65, 85, 0.6);
+border-radius: 1rem;
+box-shadow: 0 20px 45px -24px rgba(2, 6, 23, 0.92);
+}
+
+.surface-elevated {
+background: rgba(11, 18, 34, 0.92);
+border: 1px solid rgba(51, 65, 85, 0.65);
+border-radius: 0.9rem;
+}
+
+/* Input Styling */
+.input-field {
+background-color: rgba(2, 6, 23, 0.78);
+border: 1px solid rgba(71, 85, 105, 0.7);
+border-radius: 0.75rem;
+color: #f8fafc;
+transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input-field:focus {
+outline: none;
+border-color: rgba(56, 189, 248, 0.8);
+box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+
+.input-field::placeholder {
+color: #64748b;
+}
+
+/* Cegah auto-zoom pada Safari iOS saat input mendapat fokus & optimasi scroll background */
+@media (max-width: 639px) {
+.input-field {
+font-size: 16px;
+}
+
+body {
+background-attachment: scroll;
+}
+}
+
+/* Hilangkan spinner default pada input number kecil */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+-webkit-appearance: none;
+margin: 0;
+}
+
+.no-spinner {
+-moz-appearance: textfield;
+appearance: textfield;
+}
+
+/* Highlight Baris Hero Terpilih di Desktop */
+.row-active {
+background: rgba(14, 116, 144, 0.14);
+box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+/* Animasi Modal */
+@keyframes modalIn {
+from {
+opacity: 0;
+transform: translateY(10px) scale(0.98);
+}
+to {
+opacity: 1;
+transform: translateY(0) scale(1);
+}
+}
+
+.animate-modal {
+animation: modalIn 0.18s ease-out forwards;
+}
+
+/* Animasi Toast */
+@keyframes toastIn {
+from {
+opacity: 0;
+transform: translateY(12px);
+}
+to {
+opacity: 1;
+transform: translateY(0);
+}
+}
+
+.animate-toast {
+animation: toastIn 0.2s ease-out forwards;
+}
+
+/* Scrollbar Halus */
+::-webkit-scrollbar {
+width: 8px;
+height: 8px;
+}
+
+::-webkit-scrollbar-track {
+background: rgba(15, 23, 42, 0.5);
+}
+
+::-webkit-scrollbar-thumb {
+background: rgba(71, 85, 105, 0.7);
+border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+background: rgba(100, 116, 139, 0.9);
+}

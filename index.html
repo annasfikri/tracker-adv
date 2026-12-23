@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Pelacak dan analitik Win Rate hero Mobile Legends dengan grafik batang interaktif, target win beruntun, manajemen hero kustom, dan backup JSON." />
+  <meta name="theme-color" content="#060b16" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MLBB WR Tracker" />
+  <meta property="og:title" content="MLBB WR Tracker by Dayy" />
+  <meta property="og:description" content="Dashboard analitik Win Rate hero Mobile Legends yang responsif untuk mobile & desktop." />
+  <meta property="og:type" content="website" />
+  <!-- Favicon SVG inline agar tidak membutuhkan file gambar tambahan -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Cpath d='M16 4l10 5v7.5c0 6.2-4.4 11.4-10 12.5-5.6-1.1-10-6.3-10-12.5V9l10-5z' fill='%23f59e0b' fill-opacity='.2' stroke='%23f59e0b' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M12 16.5l3 3 5.5-6' fill='none' stroke='%2310b981' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <title>MLBB WR Tracker by Dayy</title>
+
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+  <!-- Stylesheet Eksternal (menggunakan path relatif untuk GitHub Pages) -->
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="antialiased selection:bg-sky-500/30 selection:text-sky-100">
+  <!-- Main Container -->
+  <div class="mx-auto w-full max-w-7xl px-3.5 py-5 sm:px-6 lg:px-8 lg:py-8">
+
+    <!-- 1. HEADER PROFESIONAL -->
+    <header class="mb-5 flex flex-col gap-4 sm:mb-6 md:flex-row md:items-center md:justify-between">
+      <div class="flex items-center gap-3 sm:gap-3.5">
+        <!-- Badge Emblem Esports -->
+        <div
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/20 via-slate-900 to-sky-500/20 shadow-lg shadow-amber-500/10 sm:h-12 sm:w-12"
+          aria-hidden="true"
+        >
+          <svg class="h-6 w-6 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2l8 4v6c0 5-3.5 9-8 10-4.5-1-8-5-8-10V6l8-4z" />
+            <path d="M9 12l2 2 4-4" class="text-emerald-400" stroke="currentColor" />
+          </svg>
+        </div>
+
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-xl font-extrabold tracking-tight text-white sm:text-3xl">
+              MLBB WR Tracker
+            </h1>
+            <span class="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-amber-400 sm:text-xs">
+              by Dayy
+            </span>
+          </div>
+          <p class="mt-0.5 text-xs text-slate-400 sm:text-sm">
+            Pelacak &amp; Analitik Win Rate Hero Mobile Legends — Pro Analytics Dashboard
+          </p>
+        </div>
+      </div>
+
+      <!-- Tombol Aksi Sekunder -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          id="btnExport"
+          type="button"
+          class="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-sky-500/50 hover:bg-slate-800 hover:text-white active:scale-[0.98] sm:flex-none sm:px-3.5 sm:text-sm"
+        >
+          <svg class="h-4 w-4 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          Export
+          <span class="hidden sm:inline">JSON</span>
+        </button>
+
+        <button
+          id="btnImportTrigger"
+          type="button"
+          class="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:bg-slate-800 hover:text-white active:scale-[0.98] sm:flex-none sm:px-3.5 sm:text-sm"
+        >
+          <svg class="h-4 w-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          Import
+          <span class="hidden sm:inline">JSON</span>
+        </button>
+        <input id="inputImportFile" type="file" accept="application/json,.json" class="hidden" />
+
+        <button
+          id="btnResetAll"
+          type="button"
+          class="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 transition hover:border-rose-500/60 hover:bg-rose-500/20 hover:text-rose-200 active:scale-[0.98] sm:flex-none sm:px-3.5 sm:text-sm"
+        >
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18" />
+            <path d="M8 6V4h8v2" />
+            <path d="M19 6l-1 14H6L5 6" />
+          </svg>
+          Reset
+          <span class="hidden sm:inline">Semua</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. STRIP KPI RINGKASAN (4 KARTU) -->
+    <section aria-label="Ringkasan Statistik" class="mb-5 grid grid-cols-2 gap-3 sm:mb-6 sm:gap-4 lg:grid-cols-4">
+      <!-- Total Hero -->
+      <div class="surface-card flex items-start justify-between gap-2 p-3.5 sm:items-center sm:p-5">
+        <div class="min-w-0">
+          <p class="text-[10px] font-semibold uppercase leading-tight tracking-wider text-slate-400 sm:text-xs">Total Hero</p>
+          <p id="kpiTotalHero" class="font-mono tabular-nums mt-1.5 text-2xl font-bold text-white sm:mt-2 sm:text-3xl">0</p>
+          <p class="mt-0.5 text-[11px] text-slate-400 sm:mt-1 sm:text-xs">Hero aktif</p>
+        </div>
+        <div class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-400 ring-1 ring-sky-500/20 min-[390px]:flex sm:h-11 sm:w-11">
+          <svg class="h-4 w-4 sm:h-5 sm:w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Total Match -->
+      <div class="surface-card flex items-start justify-between gap-2 p-3.5 sm:items-center sm:p-5">
+        <div class="min-w-0">
+          <p class="text-[10px] font-semibold uppercase leading-tight tracking-wider text-slate-400 sm:text-xs">Total Match</p>
+          <p id="kpiTotalMatch" class="font-mono tabular-nums mt-1.5 text-2xl font-bold text-white sm:mt-2 sm:text-3xl">0</p>
+          <p id="kpiSessionSummary" class="font-mono tabular-nums mt-0.5 truncate text-[11px] text-slate-400 sm:mt-1 sm:text-xs">+0W / -0L sesi</p>
+        </div>
+        <div class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-500/15 text-slate-200 ring-1 ring-slate-500/25 min-[390px]:flex sm:h-11 sm:w-11">
+          <svg class="h-4 w-4 sm:h-5 sm:w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Rata-rata WR (Weighted) -->
+      <div class="surface-card flex items-start justify-between gap-2 p-3.5 sm:items-center sm:p-5">
+        <div class="min-w-0">
+          <p class="text-[10px] font-semibold uppercase leading-tight tracking-wider text-slate-400 sm:text-xs">Rata-rata WR</p>
+          <p id="kpiAvgWR" class="font-mono tabular-nums mt-1.5 text-2xl font-bold text-emerald-400 sm:mt-2 sm:text-3xl">0.0%</p>
+          <p class="mt-0.5 text-[11px] text-slate-400 sm:mt-1 sm:text-xs">Weighted avg</p>
+        </div>
+        <div class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-400 ring-1 ring-emerald-500/20 min-[390px]:flex sm:h-11 sm:w-11">
+          <svg class="h-4 w-4 sm:h-5 sm:w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="20" x2="18" y2="10" />
+            <line x1="12" y1="20" x2="12" y2="4" />
+            <line x1="6" y1="20" x2="6" y2="14" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Target Tercapai -->
+      <div class="surface-card flex items-start justify-between gap-2 p-3.5 sm:items-center sm:p-5">
+        <div class="min-w-0">
+          <p class="text-[10px] font-semibold uppercase leading-tight tracking-wider text-slate-400 sm:text-xs">Target Hit</p>
+          <p id="kpiTargetHit" class="font-mono tabular-nums mt-1.5 text-2xl font-bold text-amber-400 sm:mt-2 sm:text-3xl">0 / 0</p>
+          <p id="kpiTargetPercent" class="mt-0.5 text-[11px] text-slate-400 sm:mt-1 sm:text-xs">0% dari total hero</p>
+        </div>
+        <div class="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400 ring-1 ring-amber-500/20 min-[390px]:flex sm:h-11 sm:w-11">
+          <svg class="h-4 w-4 sm:h-5 sm:w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <circle cx="12" cy="12" r="6" />
+            <circle cx="12" cy="12" r="2" />
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. FORM TAMBAH HERO -->
+    <section class="surface-card mb-5 p-4 sm:mb-6 sm:p-6">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+        <h2 class="flex items-center gap-2 text-base font-bold text-white sm:text-lg">
+          <span class="inline-block h-2 w-2 rounded-full bg-emerald-400"></span>
+          Tambah Hero Baru
+        </h2>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="rosterCountLabel" class="rounded-full border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 text-[11px] font-semibold text-slate-300 sm:px-3 sm:text-xs">
+            129 hero MLBB tersedia
+          </span>
+          <button
+            id="btnOpenRosterModal"
+            type="button"
+            class="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300 transition hover:border-amber-400 hover:bg-amber-500/20 active:scale-[0.98]"
+          >
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Kelola Roster
+          </button>
+        </div>
+      </div>
+
+      <form id="formAddHero" novalidate class="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-12 lg:items-end">
+        <!-- Nama Hero -->
+        <div class="sm:col-span-2 lg:col-span-4">
+          <label for="inputHero" class="mb-1.5 block text-xs font-semibold text-slate-300">
+            Nama Hero
+          </label>
+          <input
+            id="inputHero"
+            type="text"
+            list="heroList"
+            placeholder="Contoh: Claude, Fanny, Ling..."
+            autocomplete="off"
+            enterkeyhint="next"
+            class="input-field w-full px-3.5 py-2.5 text-sm"
+          />
+          <datalist id="heroList"></datalist>
+        </div>
+
+        <!-- 3 Kolom Angka (Kompak Sebaris di Mobile) -->
+        <div class="grid grid-cols-3 gap-2.5 sm:col-span-2 sm:gap-4 lg:col-span-6">
+          <!-- Match Awal -->
+          <div>
+            <label for="inputMatchAwal" class="mb-1.5 block truncate text-[11px] font-semibold text-slate-300 sm:text-xs">
+              Match Awal
+            </label>
+            <input
+              id="inputMatchAwal"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              step="1"
+              placeholder="0"
+              enterkeyhint="next"
+              class="input-field no-spinner font-mono tabular-nums w-full px-2.5 py-2.5 text-sm sm:px-3.5"
+            />
+          </div>
+
+          <!-- WR Awal -->
+          <div>
+            <label for="inputWrAwal" class="mb-1.5 block truncate text-[11px] font-semibold text-slate-300 sm:text-xs">
+              WR Awal (%)
+            </label>
+            <input
+              id="inputWrAwal"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="100"
+              step="0.1"
+              placeholder="55.0"
+              enterkeyhint="next"
+              class="input-field no-spinner font-mono tabular-nums w-full px-2.5 py-2.5 text-sm sm:px-3.5"
+            />
+          </div>
+
+          <!-- WR Target -->
+          <div>
+            <label for="inputWrTarget" class="mb-1.5 block truncate text-[11px] font-semibold text-slate-300 sm:text-xs">
+              Target (%)
+            </label>
+            <input
+              id="inputWrTarget"
+              type="number"
+              inputmode="decimal"
+              min="0"
+              max="100"
+              step="0.1"
+              placeholder="60.0"
+              enterkeyhint="done"
+              class="input-field no-spinner font-mono tabular-nums w-full px-2.5 py-2.5 text-sm sm:px-3.5"
+            />
+          </div>
+        </div>
+
+        <!-- Submit -->
+        <div class="sm:col-span-2 lg:col-span-2">
+          <button
+            type="submit"
+            class="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.98]"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Tambah
+          </button>
+        </div>
+      </form>
+
+      <!-- Banner Deteksi Otomatis Hero Baru -->
+      <div
+        id="newHeroBanner"
+        class="mt-3.5 hidden flex-col gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-xs text-amber-100 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <div class="flex items-start gap-2.5 sm:items-center">
+          <span class="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-300 sm:mt-0">
+            <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+          <p class="leading-relaxed">
+            <strong id="newHeroBannerName" class="text-amber-300"></strong> belum ada di daftar hero. Klik <strong>Simpan ke Roster</strong> atau langsung tekan <strong>Tambah</strong> untuk menyimpannya otomatis.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <select id="quickHeroRole" aria-label="Pilih role hero baru" class="input-field py-1.5 pl-2.5 pr-7 text-xs">
+            <option value="">Role (Opsional)</option>
+            <option value="Fighter">Fighter</option>
+            <option value="Assassin">Assassin</option>
+            <option value="Mage">Mage</option>
+            <option value="Marksman">Marksman</option>
+            <option value="Tank">Tank</option>
+            <option value="Support">Support</option>
+          </select>
+          <button
+            id="btnQuickSaveHero"
+            type="button"
+            class="min-h-[34px] rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-amber-300 active:scale-[0.98]"
+          >
+            Simpan ke Roster
+          </button>
+        </div>
+      </div>
+
+      <!-- Pesan Error Validasi Form -->
+      <p id="formError" class="mt-3 hidden rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300"></p>
+    </section>
+
+    <!-- 4. GRAFIK BATANG (BAR CHART) -->
+    <section class="surface-card mb-5 p-4 sm:mb-6 sm:p-6">
+      <div class="mb-4 flex flex-col gap-3 sm:mb-5 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="chartTitle" class="text-base font-bold text-white sm:text-lg">
+              Perbandingan Win Rate vs Target
+            </h2>
+            <span
+              id="chartHeroBadge"
+              class="hidden rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-xs font-semibold text-sky-300"
+            ></span>
+          </div>
+          <p id="chartSubtitle" class="mt-0.5 text-xs text-slate-400">
+            Menampilkan perbandingan WR Saat Ini dan WR Target untuk semua hero. Ketuk batang atau nama hero untuk melihat riwayatnya.
+          </p>
+        </div>
+
+        <!-- Toggle 2 Mode Grafik -->
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+          <div id="streakContainer" class="hidden w-fit items-center gap-1.5 rounded-xl border border-slate-700/70 bg-slate-900/80 px-2.5 py-1.5">
+            <span class="mr-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Streak</span>
+            <div id="streakBadges" class="flex items-center gap-1"></div>
+          </div>
+
+          <div class="grid w-full grid-cols-2 rounded-xl border border-slate-700/80 bg-slate-950/70 p-1 sm:inline-flex sm:w-auto">
+            <button
+              id="btnModeCompare"
+              type="button"
+              class="flex min-h-[38px] items-center justify-center rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition"
+            >
+              Perbandingan Hero
+            </button>
+            <button
+              id="btnModeHistory"
+              type="button"
+              class="flex min-h-[38px] items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-300 transition hover:text-white"
+            >
+              Riwayat Hero Terpilih
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legend Manual Ringkas -->
+      <div id="chartLegend" class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:text-xs"></div>
+
+      <!-- Chart Container -->
+      <div class="relative h-[270px] w-full sm:h-[340px]">
+        <canvas id="chartWR"></canvas>
+        <div
+          id="chartEmptyState"
+          class="hidden absolute inset-0 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700/80 bg-slate-950/60 p-6 text-center"
+        >
+          <p class="text-sm font-semibold text-slate-300">Belum ada data grafik untuk ditampilkan</p>
+          <p class="mt-1 text-xs text-slate-500">Tambahkan hero terlebih dahulu atau muat data demo.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. TOOLBAR & TABEL HERO INTERAKTIF -->
+    <section class="surface-card overflow-hidden">
+      <!-- Toolbar -->
+      <div class="flex flex-col gap-3 border-b border-slate-800/80 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+        <div class="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center sm:gap-3">
+          <!-- Search -->
+          <div class="relative w-full sm:max-w-xs">
+            <svg
+              class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input
+              id="inputSearch"
+              type="text"
+              placeholder="Cari nama hero..."
+              class="input-field w-full py-2 pl-9 pr-3 text-sm"
+            />
+          </div>
+
+          <!-- Sort -->
+          <select id="selectSort" class="input-field w-full px-3 py-2 text-sm sm:w-auto">
+            <option value="default">Urutkan: Default</option>
+            <option value="wr-desc">WR Tertinggi</option>
+            <option value="wr-asc">WR Terendah</option>
+            <option value="match-desc">Match Terbanyak</option>
+            <option value="sisa-asc">Sisa Win Terdikit</option>
+          </select>
+        </div>
+
+        <button
+          id="btnLoadDemo"
+          type="button"
+          class="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-semibold text-amber-300 transition hover:border-amber-500/60 hover:bg-amber-500/20 active:scale-[0.98]"
+        >
+          <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+          </svg>
+          Muat Data Demo
+        </button>
+      </div>
+
+      <!-- Desktop Table Wrapper (>= md) -->
+      <div class="hidden overflow-x-auto md:block">
+        <table class="w-full min-w-[880px] border-collapse text-left text-sm">
+          <thead>
+            <tr class="border-b border-slate-800/80 bg-[#0b1222] text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <th class="px-5 py-3.5">Hero</th>
+              <th class="px-4 py-3.5">Match</th>
+              <th class="px-4 py-3.5">WR Saat Ini</th>
+              <th class="px-4 py-3.5">Target WR</th>
+              <th class="px-4 py-3.5 text-center">Win (Sesi)</th>
+              <th class="px-4 py-3.5 text-center">Lose (Sesi)</th>
+              <th class="px-4 py-3.5">Sisa Win</th>
+              <th class="px-5 py-3.5 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+
+      <!-- Mobile Card List View (< md) -->
+      <div id="mobileCardList" class="space-y-3 p-3.5 md:hidden"></div>
+
+      <!-- Empty State -->
+      <div id="tableEmptyState" class="hidden flex-col items-center justify-center px-6 py-14 text-center">
+        <div class="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-slate-700/70 bg-slate-900 text-slate-500">
+          <svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <line x1="7" y1="9" x2="17" y2="9" />
+            <line x1="7" y1="13" x2="13" y2="13" />
+          </svg>
+        </div>
+        <h3 class="text-sm font-bold text-slate-200">Belum ada hero yang cocok</h3>
+        <p class="mt-1 max-w-sm text-xs text-slate-400">
+          Tambahkan hero baru melalui formulir di atas, ubah kata kunci pencarian, atau muat data demo untuk mencoba fitur.
+        </p>
+      </div>
+    </section>
+
+    <footer class="mt-8 pb-[calc(1rem+env(safe-area-inset-bottom))] text-center text-xs text-slate-500">
+      MLBB WR Tracker by Dayy &bull; Data tersimpan otomatis di browser (localStorage). Gunakan Export/Import JSON untuk pindah perangkat.
+    </footer>
+  </div>
+
+  <!-- MODAL EDIT HERO -->
+  <div
+    id="modalEdit"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modalEditTitle"
+  >
+    <div class="surface-card animate-modal max-h-[90dvh] w-full max-w-md overflow-y-auto overscroll-contain p-5 sm:p-6">
+      <div class="mb-4 flex items-center justify-between">
+        <div>
+          <h3 id="modalEditTitle" class="text-lg font-bold text-white">Edit Data Hero</h3>
+          <p class="text-xs text-slate-400">Perbarui nama, statistik awal, atau target win rate hero.</p>
+        </div>
+        <button
+          id="btnCloseEdit"
+          type="button"
+          class="rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          aria-label="Tutup modal edit"
+        >
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="formEditHero" novalidate class="space-y-4">
+        <div>
+          <label for="editHeroName" class="mb-1.5 block text-xs font-semibold text-slate-300">Nama Hero</label>
+          <input id="editHeroName" type="text" list="heroList" class="input-field w-full px-3.5 py-2.5 text-sm" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div>
+            <label for="editMatchAwal" class="mb-1.5 block truncate text-[11px] font-semibold text-slate-300 sm:text-xs">Match Awal</label>
+            <input id="editMatchAwal" type="number" inputmode="numeric" min="0" step="1" class="input-field no-spinner font-mono tabular-nums w-full px-2.5 py-2.5 text-sm sm:px-3" />
+          </div>
+          <div>
+            <label for="editWrAwal" class="mb-1.5 block truncate text-[11px] font-semibold text-slate-300 sm:text-xs">WR Awal (%)</label>
+            <input id="editWrAwal" type="number" inputmode="decimal" min="0" max="100" step="0.1" class="input-field no-spinner font-mono tabular-nums w-full px-2.5 py-2.5 text-sm sm:px-3" />
+          </div>
+          <div>
+            <label for="editWrTarget" class="mb-1.5 block truncate text-[11px] font-semibold text-slate-300 sm:text-xs">Target (%)</label>
+            <input id="editWrTarget" type="number" inputmode="decimal" min="0" max="100" step="0.1" class="input-field no-spinner font-mono tabular-nums w-full px-2.5 py-2.5 text-sm sm:px-3" />
+          </div>
+        </div>
+
+        <p id="editError" class="hidden rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300"></p>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button
+            id="btnCancelEdit"
+            type="button"
+            class="min-h-[40px] rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            class="min-h-[40px] rounded-xl bg-sky-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-sky-400"
+          >
+            Simpan Perubahan
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL KELOLA DAFTAR HERO (BAWAAN & KUSTOM) -->
+  <div
+    id="modalRoster"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 p-3 backdrop-blur-sm sm:p-4"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modalRosterTitle"
+  >
+    <div class="surface-card animate-modal flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden">
+      <!-- Header Modal -->
+      <div class="flex items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-3.5 sm:px-6 sm:py-4">
+        <div>
+          <h3 id="modalRosterTitle" class="flex flex-wrap items-center gap-2 text-base font-bold text-white sm:text-lg">
+            Kelola Daftar Hero
+            <span id="rosterModalBadge" class="rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-sky-300">
+              129 Hero
+            </span>
+          </h3>
+          <p class="mt-0.5 text-xs text-slate-400">
+            Tambahkan hero baru yang baru dirilis MLBB atau kelola daftar hero kustom milikmu.
+          </p>
+        </div>
+        <button
+          id="btnCloseRosterModal"
+          type="button"
+          class="shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+          aria-label="Tutup modal kelola hero"
+        >
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Body Scrollable -->
+      <div class="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5">
+        <!-- Form Tambah / Edit Hero Kustom -->
+        <form id="formCustomHero" novalidate class="surface-elevated space-y-3 p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h4 id="customHeroFormTitle" class="text-xs font-bold uppercase tracking-wider text-amber-300">
+              Tambah Hero Rilis Baru
+            </h4>
+            <button
+              id="btnCancelEditCustomHero"
+              type="button"
+              class="hidden text-xs font-semibold text-slate-400 underline hover:text-white"
+            >
+              Batal Edit
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div class="sm:col-span-7">
+              <label for="customHeroName" class="mb-1 block text-xs font-semibold text-slate-300">Nama Hero Baru</label>
+              <input
+                id="customHeroName"
+                type="text"
+                placeholder="Contoh: Hero Baru Season 40..."
+                autocomplete="off"
+                class="input-field w-full px-3 py-2 text-sm"
+              />
+            </div>
+            <div class="sm:col-span-5">
+              <label for="customHeroRole" class="mb-1 block text-xs font-semibold text-slate-300">Role (Opsional)</label>
+              <select id="customHeroRole" class="input-field w-full px-3 py-2 text-sm">
+                <option value="">Belum dipilih</option>
+                <option value="Fighter">Fighter</option>
+                <option value="Assassin">Assassin</option>
+                <option value="Mage">Mage</option>
+                <option value="Marksman">Marksman</option>
+                <option value="Tank">Tank</option>
+                <option value="Support">Support</option>
+              </select>
+            </div>
+          </div>
+
+          <p id="customHeroError" class="hidden rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-300"></p>
+
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              id="btnSaveCustomHero"
+              type="submit"
+              class="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-300 active:scale-[0.98] sm:flex-none"
+            >
+              Simpan ke Daftar
+            </button>
+            <button
+              id="btnAddAndTrackCustomHero"
+              type="button"
+              class="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/20 active:scale-[0.98] sm:flex-none"
+            >
+              Tambah &amp; Langsung Lacak WR
+            </button>
+          </div>
+        </form>
+
+        <!-- Pencarian & Filter Roster -->
+        <div class="space-y-3">
+          <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div class="relative flex-1">
+              <svg
+                class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                id="inputRosterSearch"
+                type="text"
+                placeholder="Cari di daftar hero..."
+                class="input-field w-full py-2 pl-9 pr-3 text-sm"
+              />
+            </div>
+
+            <div class="grid w-full grid-cols-3 rounded-xl border border-slate-700/80 bg-slate-950/70 p-1 sm:inline-flex sm:w-auto">
+              <button type="button" data-roster-filter="all" class="roster-filter-btn flex min-h-[34px] items-center justify-center rounded-lg bg-sky-500 px-3 py-1 text-xs font-bold text-slate-950 transition">Semua</button>
+              <button type="button" data-roster-filter="custom" class="roster-filter-btn flex min-h-[34px] items-center justify-center rounded-lg px-3 py-1 text-xs font-semibold text-slate-300 transition hover:text-white">Kustom</button>
+              <button type="button" data-roster-filter="builtin" class="roster-filter-btn flex min-h-[34px] items-center justify-center rounded-lg px-3 py-1 text-xs font-semibold text-slate-300 transition hover:text-white">Bawaan</button>
+            </div>
+          </div>
+
+          <p id="rosterSummaryInfo" class="text-[11px] font-medium text-slate-400"></p>
+
+          <!-- List Hero -->
+          <div
+            id="rosterListContainer"
+            class="max-h-[42dvh] space-y-2 overflow-y-auto overscroll-contain rounded-xl border border-slate-800/80 bg-[#0b1222] p-3 sm:max-h-64"
+          ></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL KONFIRMASI (HAPUS / RESET) -->
+  <div
+    id="modalConfirm"
+    class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modalConfirmTitle"
+  >
+    <div class="surface-card animate-modal max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-contain p-5 sm:p-6">
+      <div class="mb-2 flex items-center gap-3">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+            <line x1="12" y1="9" x2="12" y2="13" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+        </div>
+        <h3 id="modalConfirmTitle" class="text-base font-bold text-white">Konfirmasi Tindakan</h3>
+      </div>
+      <p id="modalConfirmMessage" class="mt-2 text-xs leading-relaxed text-slate-300"></p>
+      <div class="mt-5 flex items-center justify-end gap-2">
+        <button
+          id="btnCancelConfirm"
+          type="button"
+          class="min-h-[40px] rounded-xl border border-slate-700 bg-slate-800/80 px-4 py-2 text-xs font-semibold text-slate-200 transition hover:bg-slate-700"
+        >
+          Batal
+        </button>
+        <button
+          id="btnExecuteConfirm"
+          type="button"
+          class="min-h-[40px] rounded-xl bg-rose-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-400"
+        >
+          Ya, Lanjutkan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div id="toastContainer" class="pointer-events-none fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-[60] flex flex-col gap-2.5 sm:bottom-5 sm:left-auto sm:right-5 sm:w-full sm:max-w-sm"></div>
+
+  <!-- Script Eksternal (menggunakan path relatif untuk GitHub Pages) -->
+  <script src="script.js"></script>
+</body>
+</html>
