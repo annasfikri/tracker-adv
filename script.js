@@ -305,7 +305,8 @@
       return 'API key Firebase tidak valid. Periksa kembali FIREBASE_CONFIG di script.js.';
     }
     if (code === 'permission-denied') {
-      return 'Akses Firestore ditolak. Pastikan Security Rules sudah dipublikasikan.';
+      const detail = err && err.message ? ' [' + err.message + ']' : '';
+      return 'Akses Firestore ditolak (project: ' + FIREBASE_CONFIG.projectId + '). Pastikan propagasi Security Rules selesai, App Check tidak mengunci Firestore, lalu cek Console (F12).' + detail;
     }
     if (code === 'unavailable') {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -561,9 +562,10 @@
     }
   }
 
-  // Ambil dokumen dengan retry bertahap agar tahan putus sesaat saat login/pindah tab di HP
-  async function getDocWithRetry(userDocRef, myGen, maxAttempts) {
+  // Ambil dokumen dengan retry bertahap agar tahan putus sesaat atau token/propagasi rules baru saat login
+  async function getDocWithRetry(userDocRef, myGen, maxAttempts, user) {
     let lastErr = null;
+    let refreshedTokenOnce = false;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       if (myGen !== syncGen) {
         throw { code: 'cancelled', message: 'Sync cancelled' };
@@ -575,6 +577,19 @@
         return await fb.fsMod.getDoc(userDocRef);
       } catch (err) {
         lastErr = err;
+        const code = (err && err.code) || '';
+        // Jika permission-denied terjadi tepat setelah login/publish rules, refresh token sekali lalu coba ulang
+        if (code === 'permission-denied' && !refreshedTokenOnce && attempt < maxAttempts && user && typeof user.getIdToken === 'function') {
+          refreshedTokenOnce = true;
+          setSyncStatus('syncing', 'Memverifikasi akses...');
+          try {
+            await user.getIdToken(true);
+          } catch (tokErr) {
+            console.warn('Refresh token gagal:', tokErr);
+          }
+          await waitMs(1200);
+          continue;
+        }
         if (!isRetryableFirestoreError(err) || attempt === maxAttempts) {
           throw err;
         }
@@ -634,53 +649,6 @@
     }
   }
 
-  function attachUserDocListener(userDocRef, uid) {
-    if (typeof unsubscribeUserDoc === 'function') {
-      unsubscribeUserDoc();
-    }
-    unsubscribeUserDoc = fb.fsMod.onSnapshot(
-      userDocRef,
-      function (docSnap) {
-        if (!currentUser || currentUser.uid !== uid || !initialSyncResolved) return;
-        if (!docSnap.exists()) return;
-        if (docSnap.metadata && docSnap.metadata.hasPendingWrites) return;
-
-        const data = docSnap.data() || {};
-        if (data.updatedBy === clientSessionId) {
-          setSyncStatus('synced', 'Tersinkron');
-          return;
-        }
-        if (hasPendingLocalWrite) return;
-
-        const isIdentical = buildComparablePayload(heroes, customHeroes) === buildComparablePayload(data.heroes, data.customHeroes);
-        if (!isIdentical) {
-          applyRemoteData(data);
-          showToast('Data diperbarui otomatis dari perangkat lain.', 'info');
-        }
-        setSyncStatus('synced', 'Tersinkron');
-      },
-      function (err) {
-        console.error('Listener Firestore error:', err);
-        setSyncStatus('error', 'Sync Terputus');
-        showToast(mapFirebaseError(err), 'error');
-      }
-    );
-  }
-
-  function stopRealtimeSync() {
-    syncGen += 1;
-    isSyncConnecting = false;
-    clearTimeout(syncWriteTimer);
-    syncWriteTimer = null;
-    if (typeof unsubscribeUserDoc === 'function') {
-      unsubscribeUserDoc();
-      unsubscribeUserDoc = null;
-    }
-    initialSyncResolved = false;
-    hasPendingLocalWrite = false;
-    closeSyncChoiceModal();
-  }
-
   async function startRealtimeSync(user) {
     stopRealtimeSync();
     const myGen = syncGen;
@@ -688,8 +656,12 @@
     setSyncStatus('syncing', 'Memuat Cloud...');
 
     try {
+      if (typeof user.getIdToken === 'function') {
+        await user.getIdToken(false);
+      }
+
       const userDocRef = fb.fsMod.doc(fb.db, 'users', user.uid);
-      const snap = await getDocWithRetry(userDocRef, myGen, 3);
+      const snap = await getDocWithRetry(userDocRef, myGen, 3, user);
       if (myGen !== syncGen || !currentUser || currentUser.uid !== user.uid) return;
 
       const lastUid = getLastSyncedUid();
