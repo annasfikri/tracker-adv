@@ -1998,8 +1998,24 @@
       setLastSyncedUid(currentUser.uid);
       initialSyncResolved = true;
       await pushDataToCloud(false);
+      if (!currentUser || !fb) return;
       attachUserDocListener(fb.fsMod.doc(fb.db, 'users', currentUser.uid), currentUser.uid);
-      showToast('Data lokal berhasil dijadikan sumber sinkronisasi!', 'success');
+      if (!hasPendingLocalWrite) {
+        showToast('Cloud diperbarui dengan data perangkat ini!', 'success');
+      }
+    });
+
+    // Tombol batal & klik area luar modal pilihan sinkronisasi
+    document.getElementById('btnSyncCancel').addEventListener('click', function () {
+      closeSyncChoiceModal();
+      handleGoogleLogout();
+    });
+
+    document.getElementById('modalSyncChoice').addEventListener('click', function (e) {
+      if (e.target.id === 'modalSyncChoice') {
+        closeSyncChoiceModal();
+        handleGoogleLogout();
+      }
     });
 
     function attemptAutoReconnect() {
